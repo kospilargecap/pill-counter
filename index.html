@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>약 계수 (Pill Counter)</title>
+    <script async src="https://docs.opencv.org/4.5.0/opencv.js" onload="onOpenCvReady()" onerror="onOpenCvError()"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif;
+            background-color: #f5f5f7;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 20px;
+            color: #1d1d1f;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background-color: #ffffff;
+            border-radius: 16px;
+            padding: 40px 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+            margin-top: 40px;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 16px;
+            color: #1d1d1f;
+        }
+
+        .status {
+            font-size: 0.875rem;
+            color: #6e6e73;
+            margin-bottom: 24px;
+            min-height: 20px;
+        }
+
+        .status.ready {
+            color: #34c759;
+        }
+
+        .status.error {
+            color: #ff3b30;
+        }
+
+        .upload-section {
+            margin-bottom: 16px;
+        }
+
+        .file-label {
+            display: inline-block;
+            width: 100%;
+            padding: 14px 20px;
+            background-color: #f5f5f7;
+            border: 2px dashed #d2d2d7;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 1rem;
+            color: #1d1d1f;
+            transition: all 0.2s ease;
+        }
+
+        .file-label:hover {
+            background-color: #ebebed;
+            border-color: #007aff;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .file-name {
+            margin-top: 8px;
+            font-size: 0.875rem;
+            color: #6e6e73;
+            min-height: 20px;
+        }
+
+        .start-button {
+            width: 100%;
+            padding: 14px 20px;
+            background-color: #007aff;
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            font-size: 1.0625rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 16px;
+            transition: background-color 0.2s ease;
+        }
+
+        .start-button:hover:not(:disabled) {
+            background-color: #0066d6;
+        }
+
+        .start-button:active:not(:disabled) {
+            background-color: #005bb5;
+        }
+
+        .start-button:disabled {
+            background-color: #b0b0b5;
+            cursor: not-allowed;
+        }
+
+        .result-area {
+            margin-top: 24px;
+            padding: 24px 16px;
+            background-color: #f5f5f7;
+            border-radius: 12px;
+            min-height: 100px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .result-placeholder {
+            color: #8e8e93;
+            font-size: 1rem;
+        }
+
+        .result-count {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: #007aff;
+        }
+
+        .result-count.error {
+            color: #ff3b30;
+        }
+
+        .result-image {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            display: block;
+        }
+
+        .processing {
+            color: #6e6e73;
+            font-size: 1rem;
+            font-style: italic;
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                padding: 32px 20px;
+                margin-top: 20px;
+            }
+
+            h1 {
+                font-size: 2rem;
+                margin-bottom: 12px;
+            }
+
+            .result-count {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>약 계수</h1>
+        <div class="status" id="status">OpenCV 로딩 중...</div>
+
+        <div class="upload-section">
+            <label for="image-upload" class="file-label">
+                사진 업로드
+            </label>
+            <input type="file" id="image-upload" accept="image/*">
+            <div class="file-name" id="file-name"></div>
+        </div>
+
+        <button class="start-button" id="start-button" disabled>계수 시작</button>
+
+        <div class="result-area" id="result-area">
+            <span class="result-placeholder">결과가 여기 표시됩니다</span>
+        </div>
+    </div>
+
+    <script>
+        // ===== 전역 상태 =====
+        let openCvReady = false;
+        let uploadedImage = null;
+
+        // ===== DOM 요소 캐싱 =====
+        const fileInput = document.getElementById('image-upload');
+        const fileNameDisplay = document.getElementById('file-name');
+        const startButton = document.getElementById('start-button');
+        const statusEl = document.getElementById('status');
+        const resultArea = document.getElementById('result-area');
+
+        // ===== OpenCV.js 로딩 콜백 =====
+        // OpenCV.js는 wasm 초기화가 비동기이므로, onload 후에도 cv.Mat이 즉시 사용 불가능할 수 있음
+        function onOpenCvReady() {
+            // cv 객체가 준비될 때까지 대기 (cv['onRuntimeInitialized'] 사용)
+            if (typeof cv !== 'undefined') {
+                if (cv.Mat) {
+                    handleOpenCvReady();
+                } else {
+                    cv['onRuntimeInitialized'] = handleOpenCvReady;
+                }
+            } else {
+                onOpenCvError();
+            }
+        }
+
+        function handleOpenCvReady() {
+            openCvReady = true;
+            statusEl.textContent = 'OpenCV 준비 완료';
+            statusEl.classList.add('ready');
+            updateStartButtonState();
+        }
+
+        function onOpenCvError() {
+            statusEl.textContent = 'OpenCV 로딩 실패. 인터넷 연결을 확인하세요.';
+            statusEl.classList.add('error');
+        }
+
+        // ===== 시작 버튼 활성화 조건: OpenCV 준비 + 이미지 업로드 완료 =====
+        function updateStartButtonState() {
+            startButton.disabled = !(openCvReady && uploadedImage);
+        }
+
+        // ===== 파일 업로드 처리 =====
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                fileNameDisplay.textContent = '';
+                uploadedImage = null;
+                updateStartButtonState();
+                return;
+            }
+
+            fileNameDisplay.textContent = file.name;
+
+            // 업로드된 파일을 Image 객체로 로드하여 미리보기 표시
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    uploadedImage = img;
+                    showPreview(img);
+                    updateStartButtonState();
+                };
+                img.onerror = () => {
+                    showError('이미지를 읽을 수 없습니다.');
+                };
+                img.src = event.target.result;
+            };
+            reader.onerror = () => {
+                showError('파일을 읽을 수 없습니다.');
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // ===== 결과 영역에 미리보기 이미지 표시 =====
+        function showPreview(img) {
+            resultArea.innerHTML = '';
+            const previewImg = document.createElement('img');
+            previewImg.src = img.src;
+            previewImg.className = 'result-image';
+            previewImg.alt = '업로드된 이미지 미리보기';
+            resultArea.appendChild(previewImg);
+        }
+
+        // ===== "분석 중..." 메시지 표시 =====
+        function showProcessing() {
+            resultArea.innerHTML = '';
+            const processingEl = document.createElement('div');
+            processingEl.className = 'processing';
+            processingEl.textContent = '분석 중...';
+            resultArea.appendChild(processingEl);
+        }
+
+        // ===== 에러 메시지 표시 =====
+        function showError(message) {
+            resultArea.innerHTML = '';
+            const errorEl = document.createElement('div');
+            errorEl.className = 'result-count error';
+            errorEl.textContent = message;
+            resultArea.appendChild(errorEl);
+        }
+
+        // ===== 결과 표시: 계수 결과 + 윤곽선이 그려진 캔버스 =====
+        function showResult(count, canvas) {
+            resultArea.innerHTML = '';
+
+            const countEl = document.createElement('div');
+            countEl.className = 'result-count';
+            countEl.textContent = `검출된 알약: ${count}개`;
+            resultArea.appendChild(countEl);
+
+            // 캔버스를 결과 영역에 맞게 스타일링
+            canvas.className = 'result-image';
+            resultArea.appendChild(canvas);
+        }
+
+        // ===== 이미지를 캔버스에 그리기 =====
+        function imageToCanvas(img) {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            return canvas;
+        }
+
+        // ===== OpenCV로 알약 계수 처리 =====
+        // 처리 단계: 흑백 변환 → 가우시안 블러 → Otsu 이진화 → 윤곽선 검출 → 필터링 → 그리기
+        function countPills(sourceCanvas) {
+            // OpenCV에서 사용할 Mat 객체들 (메모리 해제를 위해 변수로 보관)
+            let src = null;
+            let gray = null;
+            let blurred = null;
+            let binary = null;
+            let contours = null;
+            let hierarchy = null;
+
+            try {
+                // 1. 캔버스에서 OpenCV Mat 으로 변환
+                src = cv.imread(sourceCanvas);
+
+                // 2. 흑백 변환
+                gray = new cv.Mat();
+                cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+                // 3. 가우시안 블러 (5x5 커널) - 노이즈 제거
+                blurred = new cv.Mat();
+                const ksize = new cv.Size(5, 5);
+                cv.GaussianBlur(gray, blurred, ksize, 0, 0, cv.BORDER_DEFAULT);
+
+                // 4. Otsu 이진화 - 자동으로 최적 임계값 결정
+                // THRESH_BINARY_INV: 어두운 알약을 흰색으로 만들어 윤곽선 검출에 유리
+                binary = new cv.Mat();
+                cv.threshold(blurred, binary, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU);
+
+                // 5. 윤곽선 검출 - RETR_EXTERNAL: 외곽 윤곽선만, CHAIN_APPROX_SIMPLE: 점 압축
+                contours = new cv.MatVector();
+                hierarchy = new cv.Mat();
+                cv.findContours(binary, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+
+                // 6. 면적 100픽셀 미만 윤곽선 필터링 + 빨간색 동그라미 그리기
+                const MIN_AREA = 100;
+                const RED = new cv.Scalar(255, 0, 0, 255);
+                let pillCount = 0;
+
+                for (let i = 0; i < contours.size(); i++) {
+                    const contour = contours.get(i);
+                    const area = cv.contourArea(contour);
+
+                    if (area >= MIN_AREA) {
+                        pillCount++;
+
+                        // 윤곽선을 감싸는 최소 원을 구해서 빨간색으로 그리기
+                        const circle = cv.minEnclosingCircle(contour);
+                        const center = new cv.Point(
+                            Math.round(circle.center.x),
+                            Math.round(circle.center.y)
+                        );
+                        const radius = Math.round(circle.radius);
+                        cv.circle(src, center, radius, RED, 3, cv.LINE_AA);
+                    }
+
+                    contour.delete();
+                }
+
+                // 7. 결과 Mat을 새 캔버스에 출력
+                const resultCanvas = document.createElement('canvas');
+                cv.imshow(resultCanvas, src);
+
+                return { count: pillCount, canvas: resultCanvas };
+            } finally {
+                // OpenCV Mat 메모리 해제 (수동 관리 필요)
+                if (src) src.delete();
+                if (gray) gray.delete();
+                if (blurred) blurred.delete();
+                if (binary) binary.delete();
+                if (contours) contours.delete();
+                if (hierarchy) hierarchy.delete();
+            }
+        }
+
+        // ===== "계수 시작" 버튼 클릭 처리 =====
+        startButton.addEventListener('click', () => {
+            if (!openCvReady) {
+                showError('OpenCV가 아직 준비되지 않았습니다.');
+                return;
+            }
+            if (!uploadedImage) {
+                showError('먼저 이미지를 업로드해주세요.');
+                return;
+            }
+
+            showProcessing();
+
+            // setTimeout으로 UI 업데이트가 먼저 그려지도록 함 (무거운 처리 전에 "분석 중..." 표시)
+            setTimeout(() => {
+                try {
+                    const sourceCanvas = imageToCanvas(uploadedImage);
+                    const { count, canvas } = countPills(sourceCanvas);
+                    showResult(count, canvas);
+                } catch (err) {
+                    console.error(err);
+                    showError('이미지 분석 중 오류가 발생했습니다.');
+                }
+            }, 50);
+        });
+    </script>
+</body>
+</html>

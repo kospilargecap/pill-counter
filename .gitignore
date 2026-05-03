@@ -1,0 +1,10 @@
+# Windows 시스템 파일
+Thumbs.db
+desktop.ini
+
+# 에디터 임시 파일
+.vscode/
+*.swp
+
+# 로그 파일
+*.log

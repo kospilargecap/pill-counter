@@ -8,3 +8,6 @@ desktop.ini
 
 # 로그 파일
 *.log
+
+# Claude Code 로컬 설정
+.claude/
